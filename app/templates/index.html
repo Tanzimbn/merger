@@ -193,13 +193,23 @@
         <h1>🖼️ Batch Image Collage Maker</h1>
         
         <div class="info">
-            <h3>How it works:</h3>
+            <h3>How filename matching works:</h3>
             <ul>
-                <li><strong>Image 1:</strong> Primary images (required)</li>
-                <li><strong>Image 2:</strong> Secondary images that will be matched with Image 1 by filename</li>
-                <li><strong>Image 3:</strong> Optional third images (also matched by filename)</li>
-                <li><strong>Matching:</strong> Images with similar base names will be grouped together</li>
-                <li><strong>Example:</strong> "photo_1.jpg", "photo_2.jpg", "photo_3.jpg" will create one collage</li>
+                <li><strong>Exact matching:</strong> Files must have the same base name (before extension)</li>
+                <li><strong>Suffix removal:</strong> Only removes suffixes separated by underscore, dash, or space</li>
+                <li><strong>Examples that WILL match:</strong>
+                    <ul>
+                        <li>"photo_1.jpg" + "photo_2.jpg" → base name "photo"</li>
+                        <li>"wedding-flowers.jpg" + "wedding-cake.jpg" → base name "wedding"</li>
+                        <li>"IMG_001.jpg" + "IMG_002.jpg" → base name "IMG"</li>
+                    </ul>
+                </li>
+                <li><strong>Examples that WON'T match:</strong>
+                    <ul>
+                        <li>"man1.jpg" + "man2.jpg" → different base names "man1" vs "man2"</li>
+                        <li>"cat.jpg" + "dog.jpg" → different base names "cat" vs "dog"</li>
+                    </ul>
+                </li>
             </ul>
         </div>
 
@@ -225,6 +235,7 @@
             </div>
             
             <div class="button-group">
+                <button type="button" id="debugBtn" style="background-color: #9E9E9E;">Debug Matching</button>
                 <button type="submit" id="previewBtn">Create Collages (Preview)</button>
                 <button type="button" id="downloadZipBtn" class="download-zip-btn">Download All as ZIP</button>
             </div>
@@ -269,6 +280,11 @@
             }
         }
 
+        // Debug matching
+        document.getElementById('debugBtn').addEventListener('click', async () => {
+            await debugMatching();
+        });
+
         // Preview collages
         document.getElementById('uploadForm').addEventListener('submit', async (e) => {
             e.preventDefault();
@@ -279,6 +295,121 @@
         document.getElementById('downloadZipBtn').addEventListener('click', async () => {
             await createCollages(true);
         });
+
+        async function debugMatching() {
+            const image1Files = document.getElementById('image1Files').files;
+            const image2Files = document.getElementById('image2Files').files;
+            const image3Files = document.getElementById('image3Files').files;
+
+            if (image1Files.length === 0 || image2Files.length === 0) {
+                showError('Please select files in both Image 1 and Image 2 sections to debug');
+                return;
+            }
+
+            hideAllMessages();
+            const loadingDiv = document.getElementById('loading');
+            loadingDiv.style.display = 'block';
+            loadingDiv.textContent = 'Analyzing filename matching...';
+
+            const formData = new FormData();
+            
+            for (let file of image1Files) {
+                formData.append('image1_files', file);
+            }
+            for (let file of image2Files) {
+                formData.append('image2_files', file);
+            }
+            for (let file of image3Files) {
+                formData.append('image3_files', file);
+            }
+
+            try {
+                const response = await fetch('/debug-matching/', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                if (!response.ok) {
+                    const errorData = await response.json();
+                    throw new Error(errorData.detail || 'Failed to debug matching');
+                }
+
+                const data = await response.json();
+                displayDebugInfo(data);
+                showSuccess('Debug information displayed below');
+                
+            } catch (error) {
+                console.error('Error:', error);
+                showError(error.message || 'An error occurred while debugging');
+            } finally {
+                loadingDiv.style.display = 'none';
+            }
+        }
+
+        function displayDebugInfo(data) {
+            const previewDiv = document.getElementById('preview');
+            
+            let html = '<div style="background-color: #f8f9fa; padding: 20px; border-radius: 8px; margin-top: 20px;">';
+            html += '<h3>🔍 Debug Information</h3>';
+            
+            // Show filename mappings
+            html += '<div style="margin-bottom: 20px;">';
+            html += '<h4>Base Name Extraction:</h4>';
+            
+            html += '<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 15px;">';
+            
+            // Image 1 mappings
+            html += '<div style="background-color: white; padding: 15px; border-radius: 4px;">';
+            html += '<h5 style="color: #4CAF50; margin-top: 0;">📷 Image 1 Files:</h5>';
+            for (const [filename, basename] of Object.entries(data.filename_mappings.image1)) {
+                html += `<div><strong>${filename}</strong> → <code>${basename}</code></div>`;
+            }
+            html += '</div>';
+            
+            // Image 2 mappings  
+            html += '<div style="background-color: white; padding: 15px; border-radius: 4px;">';
+            html += '<h5 style="color: #2196F3; margin-top: 0;">📷 Image 2 Files:</h5>';
+            for (const [filename, basename] of Object.entries(data.filename_mappings.image2)) {
+                html += `<div><strong>${filename}</strong> → <code>${basename}</code></div>`;
+            }
+            html += '</div>';
+            
+            // Image 3 mappings
+            if (Object.keys(data.filename_mappings.image3).length > 0) {
+                html += '<div style="background-color: white; padding: 15px; border-radius: 4px;">';
+                html += '<h5 style="color: #FF9800; margin-top: 0;">📷 Image 3 Files:</h5>';
+                for (const [filename, basename] of Object.entries(data.filename_mappings.image3)) {
+                    html += `<div><strong>${filename}</strong> → <code>${basename}</code></div>`;
+                }
+                html += '</div>';
+            }
+            
+            html += '</div></div>';
+            
+            // Show matching groups
+            html += '<div style="margin-top: 20px;">';
+            html += '<h4>🎯 Matching Groups:</h4>';
+            if (data.matching_groups.length === 0) {
+                html += '<div style="background-color: #ffebee; padding: 15px; border-radius: 4px; color: #d32f2f;">';
+                html += '<strong>❌ No matches found!</strong><br>';
+                html += 'Make sure your files have matching base names. For example:<br>';
+                html += '• "photo_1.jpg" matches "photo_2.jpg" (base name: "photo")<br>';
+                html += '• "man1.jpg" does NOT match "man2.jpg" (different base names)<br>';
+                html += '</div>';
+            } else {
+                for (const group of data.matching_groups) {
+                    html += '<div style="background-color: #e8f5e9; padding: 15px; margin-bottom: 10px; border-radius: 4px; border-left: 4px solid #4CAF50;">';
+                    html += `<strong>✅ Match found - Base name: "${group.base_name}"</strong><br>`;
+                    html += `Files: ${group.files.join(' + ')}`;
+                    html += '</div>';
+                }
+            }
+            html += '</div>';
+            
+            html += '</div>';
+            
+            previewDiv.innerHTML = html;
+        }
 
         async function createCollages(downloadZip = false) {
             const errorDiv = document.getElementById('error');
